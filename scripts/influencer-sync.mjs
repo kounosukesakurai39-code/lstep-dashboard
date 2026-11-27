@@ -11,6 +11,7 @@
 //    ただし ALIGN_STATUS=true のときは、一度だけ、すべての状態をLステップの対応マークにそろえる(変更前は id=5 に残る)。
 //  - 名前は、新しい登録者は「本名(full_name)があれば本名、なければ表示名」。既存の記録は、名前が空・「（名前なし）」・Lステップの表示名のままのときだけ、本名に置き換える(手で直した名前は触らない)。
 //  - 名前・売上・手術などの手入力の項目は、既存の記録では変えない。
+//  - influencer-map.json の excludeLineIds に書いた友だちID は、追加も更新もしない(名前ではなくIDで指定する)。
 //  - つなぎ目が合わない(一致が8割未満)ときは、重複を作らないように、書き込まずに止まる。
 
 import fs from 'node:fs';
@@ -87,7 +88,9 @@ async function main() {
   if (MODE !== 'check' && MODE !== 'apply') throw new Error('MODE は check か apply です(いまは「' + MODE + '」)');
   const tagToSource = {}; const allTags = [];
   Object.keys(map.sources).forEach(s => map.sources[s].forEach(t => { tagToSource[t] = s; allTags.push(t); }));
-  const { friends, asOf } = await fetchFriends(allTags);
+  const { friends: fetched, asOf } = await fetchFriends(allTags);
+  const excluded = new Set((map.excludeLineIds || []).map(String));      // 一覧に入れない人(社内の関係者など)。追加も更新もしない
+  const friends = fetched.filter(f => !excluded.has(String(f.id)));
   const d = await loadMain();
   const statuses = d.statuses || [];
   const inMap = new Set(Object.keys(map.sources));
@@ -96,7 +99,7 @@ async function main() {
   const recById = new Map(); d.records.forEach(r => recById.set(String(r.lineId), r));
 
   // ---- 照合の報告(数字だけ)
-  const rep = { v: 1, at: new Date().toISOString(), mode: MODE, asOf, friends: friends.length, hasNames: friends.some(f => 'name' in f),
+  const rep = { v: 1, at: new Date().toISOString(), mode: MODE, asOf, friends: friends.length, excludedFriends: fetched.length - friends.length, hasNames: friends.some(f => 'name' in f),
     recordsInScope: recs.length, matched: 0, unmatchedRecords: 0, newFriends: 0, bySource: {}, statusSame: 0, statusDiff: 0, statusDiffTop: {},
     sourceMismatch: 0, nameSame: 0, nameDiff: 0, namesChecked: 0, regSame: 0, regDiff: 0, unknownMarks: {}, hasFullNames: friends.some(f => 'full_name' in f), fullNameFilled: friends.filter(f => f.full_name).length, nameWillChange: 0 };
   Object.keys(map.sources).forEach(s => rep.bySource[s] = { records: 0, matched: 0, friends: 0, newFriends: 0 });
